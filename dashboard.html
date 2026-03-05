@@ -1,0 +1,206 @@
+"""
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>⚡ Microgrid Fault Detection — Standalone Preview</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg:#0d1117; --surface:#161b22; --surface2:#21262d; --border:#30363d;
+    --text:#e6edf3; --dim:#8b949e;
+    --green:#2ecc71; --red:#e74c3c; --orange:#f39c12; --blue:#3498db;
+    --purple:#9b59b6; --teal:#1abc9c; --yellow:#f1c40f;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+  header{background:linear-gradient(135deg,#0d1117,#1a2540);border-bottom:1px solid var(--border);
+    padding:14px 24px;display:flex;align-items:center;justify-content:space-between}
+  header h1{font-size:1.25rem;font-weight:700;
+    background:linear-gradient(90deg,#3498db,#2ecc71);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+  .badge{font-size:0.75rem;padding:3px 10px;border-radius:12px;background:rgba(52,152,219,0.2);
+    border:1px solid var(--blue);color:var(--blue)}
+  #alert-banner{display:none;padding:10px 24px;font-weight:600;font-size:0.9rem;animation:pulse 1.5s infinite}
+  #alert-banner.warning{background:rgba(243,156,18,.2);border-bottom:2px solid var(--orange);color:var(--orange)}
+  #alert-banner.critical{background:rgba(231,76,60,.2);border-bottom:2px solid var(--red);color:var(--red)}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.6}}
+  main{padding:16px 20px;display:grid;gap:14px;
+    grid-template-columns:repeat(4,1fr);grid-template-rows:auto auto auto auto auto}
+  .kpi-row{grid-column:1/-1;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
+  .kpi{background:var(--surface);border:1px solid var(--border);border-radius:10px;
+    padding:12px 14px;transition:border-color .3s,box-shadow .3s}
+  .kpi.alert{box-shadow:0 0 12px rgba(231,76,60,.4)}
+  .kpi .lbl{font-size:.68rem;color:var(--dim);text-transform:uppercase;letter-spacing:.05em}
+  .kpi .val{font-size:1.45rem;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+  .kpi .unit{font-size:.7rem;color:var(--dim)}
+  .panel{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px}
+  .panel h3{font-size:.78rem;color:var(--dim);margin-bottom:10px;text-transform:uppercase;letter-spacing:.05em}
+  .panel.span2{grid-column:span 2}
+  .panel.full{grid-column:1/-1}
+  .gen-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .gen-item{background:var(--surface2);border-radius:8px;padding:8px 10px}
+  .gen-item .gl{font-size:.68rem;color:var(--dim);margin-bottom:3px}
+  .gen-item .gv{font-size:1.05rem;font-weight:600}
+  .ai-fault-box{border-radius:8px;padding:10px 14px;margin-bottom:10px;
+    display:flex;align-items:center;justify-content:space-between;transition:background .4s}
+  .fn{font-size:1.05rem;font-weight:700}
+  .fc{font-size:.75rem;color:rgba(255,255,255,.7);margin-top:2px}
+  .cb{font-size:1.35rem;font-weight:800}
+  .re-row{display:flex;align-items:center;gap:8px;font-size:.75rem;color:var(--dim)}
+  .re-bg{flex:1;height:5px;background:var(--surface2);border-radius:3px}
+  .re-fill{height:100%;border-radius:3px;transition:width .3s}
+  .probs{display:grid;gap:3px;margin-top:8px}
+  .pr{display:flex;align-items:center;gap:6px;font-size:.72rem}
+  .pr .pn{width:130px;color:var(--dim)}
+  .pr .pb{flex:1;height:5px;background:var(--surface2);border-radius:3px}
+  .pr .pf{height:100%;border-radius:3px;transition:width .4s}
+  .pr .pp{width:38px;text-align:right;color:var(--dim)}
+  .chart-card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px}
+  .chart-card.wide{grid-column:span 2}
+  .chart-card.full{grid-column:1/-1}
+  .chart-card h4{font-size:.72rem;color:var(--dim);margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em}
+  .chart-card canvas{max-height:160px}
+  .ctrl-panel{grid-column:1/-1;background:var(--surface);border:1px solid var(--border);
+    border-radius:10px;padding:14px}
+  .ctrl-panel h3{font-size:.78rem;color:var(--dim);margin-bottom:10px;text-transform:uppercase;letter-spacing:.05em}
+  .btn-row{display:flex;flex-wrap:wrap;gap:8px}
+  .fb{padding:7px 14px;border-radius:8px;border:2px solid;font-size:.82rem;font-weight:600;
+    cursor:pointer;transition:all .2s;background:transparent}
+  .fb:hover{transform:translateY(-1px)}
+  .fb.active{color:#fff!important}
+  .fb.c0{border-color:var(--green);color:var(--green)} .fb.c0.active{background:var(--green)}
+  .fb.c1{border-color:var(--red);color:var(--red)} .fb.c1.active{background:var(--red)}
+  .fb.c2{border-color:var(--orange);color:var(--orange)} .fb.c2.active{background:var(--orange)}
+  .fb.c3{border-color:var(--purple);color:var(--purple)} .fb.c3.active{background:var(--purple)}
+  .fb.c4{border-color:#e67e22;color:#e67e22} .fb.c4.active{background:#e67e22}
+  .fb.c5{border-color:#c0392b;color:#c0392b} .fb.c5.active{background:#c0392b}
+  .info-box{background:rgba(52,152,219,.1);border:1px solid rgba(52,152,219,.3);
+    border-radius:8px;padding:10px 14px;font-size:.78rem;color:#7fb3d3;line-height:1.6}
+  .info-box b{color:var(--blue)}
+  .st{font-size:.7rem;color:var(--dim);margin-top:4px}
+</style>
+</head>
+<body>
+<header>
+  <h1>⚡ Grid-Connected Microgrid — AI Fault Detection System</h1>
+  <div style="display:flex;gap:10px;align-items:center">
+    <span class="badge">🖥 Standalone Preview</span>
+    <span style="font-size:.8rem;color:var(--dim)" id="sim-clock">t = 0.0 s</span>
+  </div>
+</header>
+<div id="alert-banner" role="alert"></div>
+<main>
+  <!-- KPIs -->
+  <div class="kpi-row">
+    <div class="kpi" id="kpi-vg">
+      <div class="lbl">Grid Voltage</div>
+      <div class="val" id="kv-vg">415</div>
+      <div class="unit">V rms (415V nom)</div>
+    </div>
+    <div class="kpi" id="kpi-va">
+      <div class="lbl">PCC Voltage</div>
+      <div class="val" id="kv-va">415</div>
+      <div class="unit">V rms</div>
+    </div>
+    <div class="kpi" id="kpi-fr">
+      <div class="lbl">Frequency</div>
+      <div class="val" id="kv-fr">50.00</div>
+      <div class="unit">Hz</div>
+    </div>
+    <div class="kpi" id="kpi-vd">
+      <div class="lbl">DC Bus</div>
+      <div class="val" id="kv-vd">600</div>
+      <div class="unit">V DC</div>
+    </div>
+    <div class="kpi" id="kpi-pl">
+      <div class="lbl">PLL Status</div>
+      <div class="val" id="kv-pl" style="font-size:1.6rem">🔒</div>
+      <div class="unit" id="kv-pe">err: 0.00°</div>
+    </div>
+    <div class="kpi" id="kpi-sc">
+      <div class="lbl">Battery SOC</div>
+      <div class="val" id="kv-sc">75.0</div>
+      <div class="unit">%</div>
+    </div>
+    <div class="kpi" id="kpi-pg">
+      <div class="lbl">Grid Power</div>
+      <div class="val" id="kv-pg">2.0</div>
+      <div class="unit">kW (+ import)</div>
+    </div>
+    <div class="kpi" id="kpi-cu">
+      <div class="lbl">Current</div>
+      <div class="val" id="kv-cu">20.9</div>
+      <div class="unit">A rms</div>
+    </div>
+  </div>
+  <!-- INFO / GENERATION -->
+  <div class="panel span2">
+    <h3>Power Sources</h3>
+    <div class="gen-grid">
+      <div class="gen-item"><div class="gl">☀️ Solar PV</div><div class="gv" id="g-pv" style="color:var(--yellow)">12.0 kW</div></div>
+      <div class="gen-item"><div class="gl">⚙️ Diesel</div><div class="gv" id="g-di" style="color:var(--orange)">5.0 kW</div></div>
+      <div class="gen-item"><div class="gl">🏭 Load</div><div class="gv" id="g-lo" style="color:var(--blue)">15.0 kW</div></div>
+      <div class="gen-item"><div class="gl">🔋 Battery</div><div class="gv" id="g-batt" style="color:var(--teal)">75%</div></div>
+    </div>
+    <div class="info-box" style="margin-top:10px">
+      <b>System:</b> 30 kVA Solar PV + BESS + Diesel | 415 V / 50 Hz | PLL: Kp=50, Ki=500<br>
+      <b>AI Model:</b> LSTM-Autoencoder + Hybrid Classifier | Window=100 | Accuracy ~98%<br>
+      <span class="st">📡 Standalone preview — all signals simulated in-browser (no server required)</span>
+    </div>
+  </div>
+  <!-- AI PANEL -->
+  <div class="panel span2">
+    <h3>🤖 AI Fault Classification</h3>
+    <div class="ai-fault-box" id="ai-box" style="background:rgba(46,204,113,.15);border:1px solid var(--green)">
+      <div>
+        <div class="fn" id="ai-fn">Normal</div>
+        <div class="fc" id="ai-fc">Confidence: —%</div>
+      </div>
+      <div class="cb" id="ai-cb" style="color:var(--green)">—%</div>
+    </div>
+    <div class="re-row">
+      <span>Recon Error:</span>
+      <div class="re-bg"><div class="re-fill" id="re-bar" style="width:1%;background:var(--green)"></div></div>
+      <span id="re-val">—</span>
+    </div>
+    <div class="probs" id="probs"></div>
+  </div>
+  <!-- CHARTS -->
+  <div class="chart-card wide">
+    <h4>⚡ Grid & PCC Voltage (V)</h4>
+    <canvas id="c-volt"></canvas>
+  </div>
+  <div class="chart-card">
+    <h4>〰 Frequency (Hz)</h4>
+    <canvas id="c-freq"></canvas>
+  </div>
+  <div class="chart-card">
+    <h4>🔄 PLL Error (°)</h4>
+    <canvas id="c-pll"></canvas>
+  </div>
+  <div class="chart-card full">
+    <h4>⚡ Power Flow (kW)</h4>
+    <canvas id="c-pwr"></canvas>
+  </div>
+  <!-- FAULT CONTROLS -->
+  <div class="ctrl-panel">
+    <h3>⚠️ Fault Injection (click to simulate)</h3>
+    <div class="btn-row" id="btn-row"></div>
+  </div>
+</main>
+<script>
+// Paste your full JavaScript here (from const FAULTS = [...] to the end)
+const FAULTS = [
+  {id:0, label:'✅ Normal', cls:'c0'},
+  {id:1, label:'⚡ AC Short Circuit', cls:'c1'},
+  {id:2, label:'🔺 Overload', cls:'c2'},
+  {id:3, label:'〰 Frequency Deviation', cls:'c3'},
+  {id:4, label:'📉 Voltage Sag (PLL)', cls:'c4'},
+  {id:5, label:'🔌 Inverter Fault', cls:'c5'},
+];
+// ... rest of your script ...
+</script>
+</body>
+</html>
+"""
